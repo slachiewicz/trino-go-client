@@ -261,7 +261,7 @@ func TestTransactionQueryRowWaitsForASlowLastPage(t *testing.T) {
 	require.NoError(t, tx.QueryRow("SELECT orderkey FROM lineitem").Scan(&value))
 	assert.Equal(t, 1, value)
 	for _, request := range fc.capturedRequests() {
-		assert.NotEqual(t, http.MethodDelete, request.method, "the query ended without a cancel")
+		assert.NotEqual(t, http.MethodDelete, request.method, "closing the rows before a slow last page must not cancel the query")
 	}
 }
 

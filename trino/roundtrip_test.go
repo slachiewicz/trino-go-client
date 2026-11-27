@@ -691,6 +691,32 @@ func TestQueryRowWaitsForASlowLastPage(t *testing.T) {
 	assert.Equal(t, 1, value)
 }
 
+// A query that fails after its first row must fail Close, and so QueryRow,
+// whether or not the driver has already read the failed page ahead.
+func TestQueryRowReportsAFailedFinalPage(t *testing.T) {
+	t.Parallel()
+	for _, delay := range []time.Duration{0, 100 * time.Millisecond} {
+		t.Run(delay.String(), func(t *testing.T) {
+			t.Parallel()
+			fc := newFakeCoordinator(t)
+			fc.respond(statementPage(), resultPage([][]any{{1}}), failedPage())
+			db := fc.open(t, "")
+
+			rows, err := db.Query("SELECT 1")
+			require.NoError(t, err)
+			time.Sleep(delay)
+			require.True(t, rows.Next())
+			var value int
+			require.NoError(t, rows.Scan(&value))
+			assert.Error(t, rows.Close())
+		})
+	}
+	fc := newFakeCoordinator(t)
+	fc.respond(statementPage(), resultPage([][]any{{1}}), failedPage())
+	var value int
+	assert.Error(t, fc.open(t, "").QueryRow("SELECT 1").Scan(&value))
+}
+
 // Rows of a query whose last page the driver has read need no cancel, also
 // when the caller stops reading early.
 func TestRowsCloseOfAFinishedQuerySendsNoCancel(t *testing.T) {
