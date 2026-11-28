@@ -3481,18 +3481,21 @@ func (qr *driverRows) awaitEnd() (bool, error) {
 		}
 		return qr.nextURI == "", nil
 	}
-	if qr.exec.serverDone.Load() {
-		return true, nil
-	}
-	select {
-	case _, ok := <-qr.exec.spoolingRowsChannel:
-		if !ok {
-			// all rows have been read
-			return true, nil
+	// Rows the caller did not read may still be queued ahead of the end of
+	// the query, so drain them instead of giving up at the first one.
+	timeout := time.After(100 * time.Millisecond)
+	for !qr.exec.serverDone.Load() {
+		select {
+		case _, ok := <-qr.exec.spoolingRowsChannel:
+			if !ok {
+				// all rows have been read
+				return true, nil
+			}
+		case <-timeout:
+			return qr.exec.serverDone.Load(), nil
 		}
-	case <-time.After(100 * time.Millisecond):
 	}
-	return qr.exec.serverDone.Load(), nil
+	return true, nil
 }
 
 // cancelAbandonedQuery cancels a query that ended with err before its rows
